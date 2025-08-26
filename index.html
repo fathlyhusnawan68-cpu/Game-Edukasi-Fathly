@@ -1,0 +1,200 @@
+﻿<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Puzzle Cerita — Firebase</title>
+  <link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+<header>
+  <div class="title-wrap">
+    <h1 id="gameTitle">Puzzle Cerita</h1>
+    <p id="adminName">Fathly Husnawan, M.Pd.</p>
+  </div>
+  <img id="adminPhoto" class="admin-photo" src="assets/foto-admin.jpg" alt="Foto Admin"/>
+</header>
+
+<main>
+  <section id="menuAwal" class="card">
+    <h2>Selamat datang</h2>
+    <p>Pilih mode:</p>
+    <div class="actions">
+      <button onclick="bukaSiswa()">Mode Siswa</button>
+      <button onclick="loginAdmin()">Mode Admin</button>
+    </div>
+  </section>
+
+  <section id="modeSiswa" class="card hidden">
+    <h2>Mode Siswa</h2>
+    <label>Nama Siswa: <input id="namaSiswa" placeholder="Ketik nama kamu"/></label>
+    <button onclick="mulai()">Mulai</button>
+    <div id="puzzleArea" class="columns hidden">
+      <div class="column">
+        <h3>Kalimat Acak</h3>
+        <div id="acak" class="dropzone"></div>
+      </div>
+      <div class="column">
+        <h3>Susun Paragraf</h3>
+        <div id="susun" class="dropzone" ondragover="event.preventDefault()" ondrop="drop(event)"></div>
+      </div>
+    </div>
+    <button id="selesaiBtn" class="hidden" onclick="selesai()">Selesai & Nilai</button>
+    <p id="hasil"></p>
+    <button class="secondary" onclick="kembali()">Kembali</button>
+  </section>
+
+  <section id="modeAdmin" class="card hidden">
+    <h2>Panel Admin</h2>
+    <div class="grid2">
+      <div>
+        <label>Judul Game <input id="inputJudul" placeholder="Puzzle Cerita"/></label>
+        <label>Nama Admin <input id="inputNama" placeholder="Fathly Husnawan, M.Pd."/></label>
+        <label>Upload Foto Admin <input type="file" id="inputFoto" accept="image/*"/></label>
+        <button onclick="simpanIdentitas()">Simpan Identitas</button>
+      </div>
+      <div>
+        <label>Kalimat Puzzle (1 baris = 1 kalimat)</label>
+        <textarea id="inputKalimat" placeholder="Tulis kalimat di sini..."></textarea>
+        <button onclick="setPuzzle()">Set Puzzle</button>
+      </div>
+    </div>
+
+    <h3>Rekap Hasil (Firebase)</h3>
+    <div class="actions">
+      <button onclick="muatRekap()">Muat Ulang</button>
+      <button onclick="exportCSV()">Ekspor ke CSV</button>
+      <button class="secondary" onclick="kembali()">Kembali</button>
+    </div>
+    <div class="table-wrap">
+      <table id="tabelRekap">
+        <thead><tr><th>Nama</th><th>Skor (%)</th><th>Waktu (detik)</th><th>Waktu Submit</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="hint">Catatan: Data rekap diambil dari Firebase Realtime Database path <code>/hasil_siswa</code>.</p>
+  </section>
+</main>
+
+<!-- Firebase CDN (v8) -->
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+<script>
+// ====== TEMPEL CONFIG FIREBASE ANDA DI SINI ======
+var firebaseConfig = {
+  apiKey: "PASTE_API_KEY_HERE",
+  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
+  databaseURL: "https://PASTE_PROJECT_ID-default-rtdb.firebaseio.com",
+  projectId: "PASTE_PROJECT_ID",
+  storageBucket: "PASTE_PROJECT_ID.appspot.com",
+  messagingSenderId: "PASTE_SENDER_ID",
+  appId: "PASTE_APP_ID"
+};
+try { firebase.initializeApp(firebaseConfig); } catch(e){ console.warn("Firebase init:", e.message); }
+const db = (typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length) ? firebase.database() : null;
+// ================================================
+
+let kalimatAsli = [];
+let startTime = 0;
+let dragged = null;
+const el = (id)=>document.getElementById(id);
+const hide = (id)=>el(id).classList.add('hidden');
+const show = (id)=>el(id).classList.remove('hidden');
+
+function syncHeader(){
+  const judul = localStorage.getItem('judulGame') || 'Puzzle Cerita';
+  const nama  = localStorage.getItem('namaAdmin') || 'Fathly Husnawan, M.Pd.';
+  el('gameTitle').innerText = judul;
+  el('adminName').innerText = nama;
+  const fotoLS = localStorage.getItem('fotoAdminDataURL');
+  if(fotoLS){ el('adminPhoto').src = fotoLS; }
+}
+
+function bukaSiswa(){ hide('menuAwal'); show('modeSiswa'); syncHeader(); }
+function loginAdmin(){
+  const pass = prompt('Masukkan password admin:');
+  if(pass !== 'fathly12345'){ alert('Password salah'); return; }
+  hide('menuAwal'); show('modeAdmin'); syncHeader(); muatRekap();
+  el('inputJudul').value = localStorage.getItem('judulGame') || 'Puzzle Cerita';
+  el('inputNama').value  = localStorage.getItem('namaAdmin') || 'Fathly Husnawan, M.Pd.';
+}
+function kembali(){ hide('modeAdmin'); hide('modeSiswa'); show('menuAwal'); }
+
+function simpanIdentitas(){
+  const j = el('inputJudul').value.trim() || 'Puzzle Cerita';
+  const n = el('inputNama').value.trim()  || 'Fathly Husnawan, M.Pd.';
+  localStorage.setItem('judulGame', j);
+  localStorage.setItem('namaAdmin', n);
+  const file = el('inputFoto').files[0];
+  if(file){
+    const reader = new FileReader();
+    reader.onload = (ev)=>{ localStorage.setItem('fotoAdminDataURL', ev.target.result); syncHeader(); alert('Identitas & foto disimpan.'); };
+    reader.readAsDataURL(file);
+  }else{ syncHeader(); alert('Identitas disimpan.'); }
+}
+
+function setPuzzle(){
+  const teks = el('inputKalimat').value.trim();
+  kalimatAsli = teks.split('\n').map(s=>s.trim()).filter(Boolean);
+  localStorage.setItem('puzzleKalimat', JSON.stringify(kalimatAsli));
+  alert('Puzzle disimpan untuk siswa.');
+}
+
+function mulai(){
+  const nama = el('namaSiswa').value.trim();
+  if(!nama){ alert('Isi nama dulu'); return; }
+  const saved = localStorage.getItem('puzzleKalimat');
+  if(!saved){ alert('Puzzle belum diset admin.'); return; }
+  kalimatAsli = JSON.parse(saved);
+  const acak = [...kalimatAsli].sort(()=>Math.random()-0.5);
+  const cont = el('acak'); cont.innerHTML='';
+  acak.forEach((t,i)=>{
+    const d = document.createElement('div');
+    d.className='chip'; d.draggable=true; d.textContent=t; d.id='s'+i;
+    d.ondragstart=(e)=>{ dragged = d; };
+    cont.appendChild(d);
+  });
+  el('susun').innerHTML='';
+  show('puzzleArea'); show('selesaiBtn'); el('hasil').innerText='';
+  startTime = Date.now();
+}
+function drop(e){ e.preventDefault(); if(dragged){ e.target.appendChild(dragged); } }
+
+function selesai(){
+  const urut = Array.from(el('susun').children).map(n=>n.textContent);
+  let benar=0; for(let i=0;i<kalimatAsli.length;i++){ if(urut[i]===kalimatAsli[i]) benar++; }
+  const skor = Math.round((benar/kalimatAsli.length)*100);
+  const dur = Math.round((Date.now()-startTime)/1000);
+  el('hasil').innerText = `Skor: ${skor}% | Waktu: ${dur} detik`;
+  const nama = el('namaSiswa').value.trim() || 'Tanpa Nama';
+  if(db){
+    const payload = { nama, skor, waktu: dur, ts: new Date().toISOString() };
+    db.ref('hasil_siswa').push(payload).then(()=>{ console.log('Tersimpan ke Firebase'); }).catch(err=>{ console.warn('Gagal simpan Firebase:', err.message); });
+  }else{ console.warn('Firebase belum terkonfigurasi'); }
+}
+
+function muatRekap(){
+  const tbody = el('tabelRekap').querySelector('tbody'); tbody.innerHTML='';
+  if(!db){ const tr=document.createElement('tr'); tr.innerHTML='<td colspan="4">Firebase belum terkonfigurasi. https://console.firebase.google.com/u/0/project/gamefathly12345/database/gamefathly12345-default-rtdb/data/~2F.</td>'; tbody.appendChild(tr); return; }
+  db.ref('hasil_siswa').once('value').then(snap=>{
+    const val = snap.val() || {};
+    Object.values(val).forEach(r=>{
+      const tr=document.createElement('tr');
+      tr.innerHTML=`<td>${r.nama||''}</td><td>${r.skor||''}</td><td>${r.waktu||''}</td><td>${r.ts||''}</td>`;
+      tbody.appendChild(tr);
+    });
+  }).catch(err=>{ const tr=document.createElement('tr'); tr.innerHTML='<td colspan="4">Error: '+err.message+'</td>'; tbody.appendChild(tr); });
+}
+
+function exportCSV(){
+  const table = el('tabelRekap');
+  const rows = Array.from(table.querySelectorAll('tr'));
+  const csv = rows.map(r=>Array.from(r.children).map(td=>('"'+td.innerText.replace(/"/g,'""')+'"')).join(',')).join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download='rekap_puzzle.csv'; a.click();
+}
+</script>
+</body>
+</html>
